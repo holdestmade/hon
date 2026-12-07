@@ -71,13 +71,14 @@ This integration has been tested with the following devices.
 - HLEH10A2TCEX-17
 - HD90-A3Q979U1-S
 - Candy ROE H9A3TCEX-S
+- Haier HD90-C367GU1-FR
 
 ### Air Purifier
 - hoover HHP30C011 (Air Purifier 300)
 - hoover HHP50CA011 (Air Purifier 500)
 
 ### Heat Pump Water Heater
-- Haier HP150M8-9 (only programs are working)
+- Haier HP150M8-9 (water heater entity with current and target temperature, the target is set with a program because `update_settings` does not reach the unit; sensors for hot water level, the mode name, and compressor, electric heater and heat energy for this year and this month)
 
 ### Air to Water Heat Pump
 - Haier Monobloc GT R290
