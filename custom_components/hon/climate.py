@@ -54,7 +54,16 @@ async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> Non
     for appliance in hon.appliances:
         if appliance['applianceTypeId'] == APPLIANCE_TYPE.CLIMATE:
             coordinator = await hon.async_get_coordinator(appliance)
-            appliances.append(HonClimateEntity(hass, coordinator, entry, appliance))
+            try:
+                appliances.append(HonClimateEntity(hass, coordinator, entry, appliance))
+            except Exception:
+                # One appliance that cannot be set up must not take the whole
+                # climate platform down with it: without this, a single
+                # disconnected unit leaves every other air conditioner of the
+                # account without a climate entity.
+                _LOGGER.exception(
+                    "Could not set up climate entity for %s, skipping it",
+                    appliance.get('nickName') or appliance.get('macAddress'))
 
     async_add_entities(appliances)
 
@@ -245,8 +254,13 @@ class HonClimateEntity(HonDeviceInfoMixin, CoordinatorEntity, ClimateEntity):
             return
 
 
-        self._attr_target_temperature   = int(float(self._device.get('tempSel')))
-        self._attr_current_temperature  = float(self._device.get('tempIndoor'))
+        # An offline appliance reports these as None. None is also the honest
+        # value here: Home Assistant shows it as unknown, where 0 would read as a
+        # real measurement.
+        temp_sel = self._device.get('tempSel')
+        self._attr_target_temperature   = int(float(temp_sel)) if temp_sel is not None else None
+        temp_indoor = self._device.get('tempIndoor')
+        self._attr_current_temperature  = float(temp_indoor) if temp_indoor is not None else None
 
         self._attr_fan_mode = get_key(CLIMATE_FAN_MODE, self._device.get('windSpeed'), self._attr_fan_modes[0])
 

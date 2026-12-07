@@ -4,11 +4,14 @@ from typing import Any
 
 
 from .const import DOMAIN
+from .device import STICKY_PARAMETERS
 from .parameter import HonParameter, HonParameterRange
 from .base import HonBaseSwitchEntity
 
 
 from homeassistant.core import callback
+from homeassistant.const import STATE_ON, STATE_OFF
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.components.switch import SwitchEntityDescription
 
@@ -81,7 +84,19 @@ SWITCH_DESCRIPTIONS = (
         icon="mdi:heart",
         translation_key="health_mode",
     ), False),
+    # Wine coolers and others that expose the light through the settings command.
+    (HonSwitchEntityDescription(
+        key="lightStatus",
+        name="Light",
+        icon="mdi:lightbulb",
+        translation_key="light_status",
+    ), False),
 )
+
+# Keys sent on their own with a direct command instead of the full `settings`
+# command: re-sending every setting from the (possibly stale) cloud state would
+# reset the wine cooler's selected temperatures when the light is toggled.
+STANDALONE_KEYS = ("lightStatus",)
 
 
 async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> None:
@@ -109,12 +124,28 @@ async def async_setup_entry(hass, entry: ConfigEntry, async_add_entities) -> Non
     async_add_entities(appliances)
 
 
-class HonSwitchEntity(HonBaseSwitchEntity):
+class HonSwitchEntity(HonBaseSwitchEntity, RestoreEntity):
     entity_description: HonSwitchEntityDescription
 
     def __init__(self, hass, coordinator, entry, appliance, entity_description, invert = False) -> None:
         super().__init__(coordinator, appliance, entity_description)
         self.invert = invert
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # The cloud reports an unreliable value for some parameters (e.g. echoStatus,
+        # gvigroux/hon#268). Restore the last state chosen in Home Assistant so it
+        # survives a restart and is sent with the next command, instead of the
+        # cloud value.
+        if self.entity_description.key not in STICKY_PARAMETERS:
+            return
+        last_state = await self.async_get_last_state()
+        if last_state is None or last_state.state not in (STATE_ON, STATE_OFF):
+            return
+        self._device.set_sticky(self.entity_description.key,
+                                self._target_value(last_state.state == STATE_ON))
+        self._attr_is_on = self.is_on
+        self.async_write_ha_state()
 
     def _setting_key(self) -> str:
         return f"settings.{self.entity_description.key}"
@@ -136,7 +167,7 @@ class HonSwitchEntity(HonBaseSwitchEntity):
         return self._device.get(self.entity_description.key, "0") == "1"
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        setting = self._setting()
+        setting = None if self.entity_description.key in STANDALONE_KEYS else self._setting()
         if setting is not None:
             if type(setting) == HonParameter:
                 return
@@ -155,7 +186,7 @@ class HonSwitchEntity(HonBaseSwitchEntity):
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        setting = self._setting()
+        setting = None if self.entity_description.key in STANDALONE_KEYS else self._setting()
         if setting is not None:
             if type(setting) == HonParameter:
                 return

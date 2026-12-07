@@ -6,6 +6,7 @@ from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import callback
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     CoordinatorEntity,
@@ -14,6 +15,11 @@ from homeassistant.helpers.update_coordinator import (
 from .const import DOMAIN, APPLIANCE_DEFAULT_NAME
 
 _LOGGER = logging.getLogger(__name__)
+
+# Cooldown between two refresh requests (e.g. right after a command). Home
+# Assistant's default is 10 s, which makes state feedback after a command feel
+# very slow. 1.5 s still coalesces bursts of requests.
+REQUEST_REFRESH_COOLDOWN = 1.5
 
 
 def _set_appliance_attributes(target, appliance):
@@ -76,6 +82,9 @@ class HonBaseCoordinator(HonDeviceInfoMixin, DataUpdateCoordinator):
             _LOGGER,
             name="hOn Device",
             update_interval=timedelta(seconds=60),
+            request_refresh_debouncer=Debouncer(
+                hass, _LOGGER, cooldown=REQUEST_REFRESH_COOLDOWN, immediate=True
+            ),
         )
         self._hon       = hon
         self._device    = None
