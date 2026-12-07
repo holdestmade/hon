@@ -1,4 +1,5 @@
 import asyncio
+import aiohttp
 import logging
 import secrets
 import hashlib
@@ -272,9 +273,14 @@ class HonConnection:
             return result
 
     async def async_get_context(self, device):
+        """Return the appliance context payload, or None if it could not be read."""
 
-        # Refresh the CIAM session before it expires
-        await self._ensure_session()
+        # Refresh the CIAM session before it expires. If that fails, querying with
+        # the expired tokens can only return an empty or error answer.
+        if not await self._ensure_session():
+            _LOGGER.debug("Skipping context refresh for %s: hOn login unavailable",
+                          device.mac_address)
+            return None
 
         params = {
             "macAddress": device.mac_address,
@@ -283,9 +289,18 @@ class HonConnection:
         }
         url = f"{API_URL}/commands/v1/context"
         async with self._session.get(url, params=params, headers=self._headers) as response:
-            data = await response.json()
-            _LOGGER.debug(f"Context for mac[{device.mac_address}] type [{device.appliance_type}] {data}")
-            return data.get("payload", {})
+            if response.status != 200:
+                _LOGGER.debug("Context for mac[%s] failed (HTTP %s)",
+                              device.mac_address, response.status)
+                return None
+            try:
+                data = await response.json()
+            except (aiohttp.ContentTypeError, ValueError) as err:
+                _LOGGER.debug("Context for mac[%s] is not JSON: %s", device.mac_address, err)
+                return None
+            _LOGGER.debug("Context for mac[%s] type [%s] %s",
+                          device.mac_address, device.appliance_type, data)
+            return data.get("payload", {}) if isinstance(data, dict) else None
 
     async def load_statistics(self, device):
         await self._ensure_session()

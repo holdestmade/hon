@@ -1,6 +1,6 @@
 import logging
 
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.update_coordinator import CoordinatorEntity, UpdateFailed
 
 from .base import HonDeviceInfoMixin, appliance_name
 from .command import HonCommand
@@ -39,6 +39,8 @@ class HonDevice(HonDeviceInfoMixin, CoordinatorEntity):
         self._attributes            = {}
         self._statistics            = {}
         self._sticky_parameters     = {}
+        # True once the cloud has returned a usable shadow for this appliance.
+        self._has_context           = False
 
 
     def __getitem__(self, item):
@@ -134,23 +136,41 @@ class HonDevice(HonDeviceInfoMixin, CoordinatorEntity):
         return None
 
     async def load_context(self):
-        data = await self._hon.async_get_context(self)
-        self._attributes = data or {}
+        """Refresh the appliance state from the cloud.
 
-        shadow = self._attributes.pop("shadow", None)
-        if not shadow:
-            _LOGGER.warning("Unable to get device context: no shadow data in: %s", self._attributes)
-            return
-
+        The response is parsed on the side and only replaces the current
+        attributes once it is known to be good. A failed refresh (cloud outage,
+        expired login, empty payload) used to wipe the attributes, so every
+        entity flipped to "None" and back on the next poll, re-firing state
+        triggers (gvigroux/hon#383).
+        """
+        data = await self._hon.async_get_context(self) or {}
+        attributes = dict(data)
+        shadow = attributes.pop("shadow", None) or {}
         parameters = shadow.get("parameters")
-        if not parameters:
-            _LOGGER.warning("Unable to get device context: no parameters in shadow data. %s", self._attributes)
+
+        if parameters:
+            attributes["parameters"] = {
+                **(attributes.get("parameters") or {}),
+                **{name: values.get("parNewVal") for name, values in parameters.items()},
+            }
+            self._attributes = attributes
+            self._has_context = True
+            self._apply_sticky()
             return
 
-        for name, values in parameters.items():
-            self._attributes.setdefault("parameters", {})[name] = values.get("parNewVal")
+        if self._has_context:
+            # Keep the last good state and let the coordinator mark the entities
+            # unavailable until the cloud answers again.
+            raise UpdateFailed(f"hOn returned no device context for {self._name}")
 
-        self._apply_sticky()
+        # Never had a usable shadow (e.g. an appliance that does not report one,
+        # or the cloud failing at startup): keep whatever the response did carry,
+        # such as lastConnEvent, without wiping it on an empty answer.
+        if attributes:
+            self._attributes = attributes
+        _LOGGER.warning("Unable to get device context for %s: no shadow parameters in: %s",
+                        self._name, data)
             
     @property
     def data(self):
