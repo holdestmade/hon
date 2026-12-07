@@ -245,14 +245,30 @@ class HonConnection:
             "fwVersion": appliance["fwVersion"],
             "os": OS,
             "appVersion": APP_VERSION,
-            "series": appliance["series"],
+            "series": appliance.get("series", ""),
         }
         url = f"{API_URL}/commands/v1/retrieve"
         async with self._session.get(url, params=params, headers=self._headers) as resp:
-            result = (await resp.json()).get("payload", {})
-            if not result or result.pop("resultCode") != "0":
+            if resp.status != 200:
+                _LOGGER.warning(
+                    "Command retrieve failed for %s (HTTP %s)",
+                    appliance.get("macAddress"), resp.status,
+                )
                 return {}
-            _LOGGER.debug(f"Commands: {result}")
+            result = (await resp.json()).get("payload", {})
+            if not result:
+                # Appliance without a command set (e.g. a TV): the cloud returns
+                # an empty payload. This is expected, so stay quiet here and let
+                # the caller skip command setup.
+                return {}
+            result_code = result.pop("resultCode", None)
+            if result_code != "0":
+                _LOGGER.warning(
+                    "Command retrieve returned resultCode %s for %s",
+                    result_code, appliance.get("macAddress"),
+                )
+                return {}
+            _LOGGER.debug("Commands: %s", result)
             return result
 
     async def async_get_context(self, device):
@@ -362,6 +378,13 @@ class HonConnection:
             "parameters": parameters,
             "applianceType": device.appliance_type
         }
+
+        # The app names washer programs PROGRAMS.WM_WD.<PROGRAM>; without it the
+        # appliance shows a generic program name instead of the one started.
+        program = parameters.get("program") or ancillary_parameters.get("program")
+        if command["commandName"] == "startProgram" and program and device.appliance_type in ("WM", "WD"):
+            command["programName"] = f"PROGRAMS.WM_WD.{str(program).upper()}"
+
         _LOGGER.debug((f"Command sent (send_command): {command}"))
 
         url = f"{API_URL}/commands/v1/send"

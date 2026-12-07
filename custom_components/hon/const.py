@@ -51,6 +51,7 @@ class APPLIANCE_TYPE(IntEnum):
     CLIMATE         = 11
     FRIDGE          = 14
     TV              = 25
+    HW_WATER_HEATER = 26
     AIR_TO_WATER    = 27
 
 APPLIANCE_DEFAULT_NAME = {
@@ -65,6 +66,7 @@ APPLIANCE_DEFAULT_NAME = {
     str(APPLIANCE_TYPE.CLIMATE.value):            "Climate",
     str(APPLIANCE_TYPE.FRIDGE.value):             "Fridge",
     str(APPLIANCE_TYPE.TV.value):                 "TV",
+    str(APPLIANCE_TYPE.HW_WATER_HEATER.value):    "Water Heater",
     str(APPLIANCE_TYPE.AIR_TO_WATER.value):       "Air to Water",
 }
 
