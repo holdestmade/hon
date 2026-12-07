@@ -303,8 +303,8 @@ class HonClimateEntity(HonDeviceInfoMixin, CoordinatorEntity, ClimateEntity):
 
     @property
     def available(self):
-        """Return True if entity is available."""
-        return self._available
+        """Unavailable while the coordinator's last refresh failed."""
+        return super().available and self._available
 
     @property
     def state_attributes(self):
